@@ -62,6 +62,8 @@ namespace MSFSPopoutPanelManager.DomainModel.Profile
 
         public FixedCameraConfig FixedCameraConfig { get; set; } = new();
 
+        public RTSPConfig RTSPConfig { get; set; } = new();
+
         [JsonIgnore]
         public IntPtr PanelHandle { get; set; } = IntPtr.MaxValue;
 

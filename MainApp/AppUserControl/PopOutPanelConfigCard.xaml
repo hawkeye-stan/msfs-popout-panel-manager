@@ -403,6 +403,129 @@
                         </WrapPanel>
                     </Border>
                 </WrapPanel>
+
+                <!-- RTSP Streaming Configuration -->
+                <WrapPanel Margin="0,10,0,0" VerticalAlignment="Center">
+                    <Border
+                        BorderBrush="DarkBlue"
+                        BorderThickness="{c:Binding 'DataItem.RTSPConfig.IsEnabled ? 1 : 0'}"
+                        CornerRadius="4">
+                        <WrapPanel Margin="4">
+                            <ToggleButton
+                                x:Name="TglBtnEnableRTSP"
+                                Margin="0,4,0,4"
+                                VerticalAlignment="Center"
+                                IsChecked="{Binding DataItem.RTSPConfig.IsEnabled, Mode=TwoWay, NotifyOnSourceUpdated=True}"
+                                SourceUpdated="Data_SourceUpdated"
+                                Style="{StaticResource ToggleButton}" />
+                            <TextBlock
+                                Margin="5,4,10,4"
+                                VerticalAlignment="Center"
+                                Style="{StaticResource TextBlockLabel}"
+                                ToolTip="Enable RTSP streaming for this panel to remote devices">
+                                RTSP Stream
+                            </TextBlock>
+                            
+                            <!-- RTSP Configuration Panel -->
+                            <WrapPanel
+                                Margin="10,0,0,0"
+                                VerticalAlignment="Center"
+                                Orientation="Vertical"
+                                Visibility="{c:Binding DataItem.RTSPConfig.IsEnabled}">
+                                
+                                <!-- First Row: Port and Quality -->
+                                <WrapPanel Orientation="Horizontal" Margin="0,4,0,4">
+                                    <TextBlock
+                                        Margin="5,4,5,4"
+                                        VerticalAlignment="Center"
+                                        Style="{StaticResource TextBlockLabel}"
+                                        Text="Port:" />
+                                    <TextBox
+                                        x:Name="TxtBoxRTSPPort"
+                                        Width="80"
+                                        Margin="5,0,15,0"
+                                        VerticalAlignment="Center"
+                                        Text="{Binding DataItem.RTSPConfig.Port, Mode=TwoWay, NotifyOnSourceUpdated=True}"
+                                        SourceUpdated="Data_SourceUpdated" />
+                                    
+                                    <TextBlock
+                                        Margin="5,4,5,4"
+                                        VerticalAlignment="Center"
+                                        Style="{StaticResource TextBlockLabel}"
+                                        Text="Quality:" />
+                                    <ComboBox
+                                        x:Name="CmbBoxRTSPQuality"
+                                        Width="150"
+                                        Margin="5,0,15,0"
+                                        VerticalAlignment="Center"
+                                        SelectedItem="{Binding DataItem.RTSPConfig.Quality, Mode=TwoWay, NotifyOnSourceUpdated=True}"
+                                        SourceUpdated="Data_SourceUpdated">
+                                        <ComboBoxItem Content="Low (720p, 15fps)" Tag="Low"/>
+                                        <ComboBoxItem Content="Medium (1080p, 30fps)" Tag="Medium"/>
+                                        <ComboBoxItem Content="High (1080p, 60fps)" Tag="High"/>
+                                        <ComboBoxItem Content="Ultra (1440p, 60fps)" Tag="Ultra"/>
+                                    </ComboBox>
+                                </WrapPanel>
+                                
+                                <!-- Second Row: Max Clients and Stream Local -->
+                                <WrapPanel Orientation="Horizontal" Margin="0,4,0,4">
+                                    <TextBlock
+                                        Margin="5,4,5,4"
+                                        VerticalAlignment="Center"
+                                        Style="{StaticResource TextBlockLabel}"
+                                        Text="Max Clients:" />
+                                    <TextBox
+                                        x:Name="TxtBoxMaxClients"
+                                        Width="50"
+                                        Margin="5,0,15,0"
+                                        VerticalAlignment="Center"
+                                        Text="{Binding DataItem.RTSPConfig.MaxClients, Mode=TwoWay, NotifyOnSourceUpdated=True}"
+                                        SourceUpdated="Data_SourceUpdated" />
+                                    
+                                    <ToggleButton
+                                        x:Name="TglBtnStreamLocal"
+                                        Margin="15,4,0,4"
+                                        VerticalAlignment="Center"
+                                        IsChecked="{Binding DataItem.RTSPConfig.StreamLocalPanel, Mode=TwoWay, NotifyOnSourceUpdated=True}"
+                                        SourceUpdated="Data_SourceUpdated"
+                                        Style="{StaticResource ToggleButton}" />
+                                    <TextBlock
+                                        Margin="5,4,10,4"
+                                        VerticalAlignment="Center"
+                                        Style="{StaticResource TextBlockLabel}"
+                                        ToolTip="Show panel locally while streaming">
+                                        Show Local
+                                    </TextBlock>
+                                </WrapPanel>
+                                
+                                <!-- Third Row: Stream URL -->
+                                <WrapPanel Orientation="Horizontal" Margin="0,4,0,4">
+                                    <TextBlock
+                                        Margin="5,4,5,4"
+                                        VerticalAlignment="Center"
+                                        Style="{StaticResource TextBlockLabel}"
+                                        Text="Stream URL:" />
+                                    <TextBox
+                                        x:Name="TxtBoxStreamURL"
+                                        Width="200"
+                                        Margin="5,0,5,0"
+                                        VerticalAlignment="Center"
+                                        IsReadOnly="True"
+                                        Text="{Binding DataItem.RTSPConfig.StreamUrl, Mode=OneWay}" />
+                                    <Button
+                                        x:Name="BtnCopyURL"
+                                        Content="Copy"
+                                        Width="60"
+                                        Height="25"
+                                        Margin="5,0,0,0"
+                                        VerticalAlignment="Center"
+                                        ToolTip="Copy stream URL to clipboard"
+                                        Style="{StaticResource MaterialDesignOutlinedButton}" />
+                                </WrapPanel>
+                            </WrapPanel>
+                        </WrapPanel>
+                    </Border>
+                </WrapPanel>
             </StackPanel>
         </Expander>
     </DockPanel>

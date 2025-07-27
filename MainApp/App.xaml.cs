@@ -2,6 +2,7 @@
 using Microsoft.Extensions.Hosting;
 using MSFSPopoutPanelManager.MainApp.AppWindow;
 using MSFSPopoutPanelManager.MainApp.ViewModel;
+using MSFSPopoutPanelManager.MainApp.RTSPPlugin;
 using MSFSPopoutPanelManager.Orchestration;
 using MSFSPopoutPanelManager.Shared;
 using MSFSPopoutPanelManager.WindowsAgent;
@@ -63,6 +64,9 @@ namespace MSFSPopoutPanelManager.MainApp
                         services.AddSingleton(_ => new KeyboardOrchestrator(SharedStorage));
                         services.AddSingleton(_ => new HelpOrchestrator());
 
+                        // RTSP Plugin
+                        services.AddSingleton(_ => new RTSPStreamOrchestrator(SharedStorage));
+
                         services.AddSingleton(s => new OrchestratorUiHelper(SharedStorage, s.GetRequiredService<PanelSourceOrchestrator>(), s.GetRequiredService<PanelPopOutOrchestrator>()));
                         services.AddSingleton(s => new ApplicationViewModel(SharedStorage, s.GetRequiredService<AppOrchestrator>()));
                         services.AddSingleton(s => new HelpViewModel(SharedStorage, s.GetRequiredService<HelpOrchestrator>()));
@@ -93,6 +97,9 @@ namespace MSFSPopoutPanelManager.MainApp
 
                 // Setup orchestration UI handler
                 App.AppHost.Services.GetRequiredService<OrchestratorUiHelper>();
+
+                // Initialize RTSP Plugin
+                PluginSetup.Initialize(SharedStorage);
 
                 // Setup message window dialog
                 var messageWindow = new MessageWindow();
@@ -174,8 +181,18 @@ namespace MSFSPopoutPanelManager.MainApp
                 SetProcessDPIAware();
             }
 
-            var process = WindowProcessManager.GetApplicationProcess();
-            GetProcessDpiAwareness(process.Handle, out _);
+            try
+            {
+                var process = WindowProcessManager.GetApplicationProcess();
+                if (process != null)
+                {
+                    GetProcessDpiAwareness(process.Handle, out _);
+                }
+            }
+            catch
+            {
+                // Ignore DPI awareness errors in published app
+            }
         }
 
         [DllImport("User32.dll")]

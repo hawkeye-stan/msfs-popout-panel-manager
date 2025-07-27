@@ -1,0 +1,84 @@
+<Window x:Class="MSFSPopoutPanelManager.MainApp.RTSPPlugin.PluginSetupWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
+        Title="RTSP Plugin Configuration" Height="500" Width="600"
+        WindowStartupLocation="CenterScreen">
+    <Grid Margin="20">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <!-- Header -->
+        <StackPanel Grid.Row="0" Margin="0,0,0,20">
+            <TextBlock Text="RTSP Panel Streaming Configuration" 
+                       FontSize="24" FontWeight="Bold" 
+                       HorizontalAlignment="Center"/>
+            <TextBlock Text="Configure streaming settings for popped-out panels to remote devices" 
+                       FontSize="14" Foreground="Gray" 
+                       HorizontalAlignment="Center" Margin="0,5,0,0"/>
+        </StackPanel>
+
+        <!-- Global Settings -->
+        <GroupBox Grid.Row="1" Header="Global RTSP Settings" Margin="0,0,0,20">
+            <StackPanel Margin="10">
+                <CheckBox Name="EnableGlobalRTSP" Content="Enable RTSP Streaming" 
+                          FontWeight="SemiBold" Margin="0,0,0,10"/>
+                
+                <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                    <TextBlock Text="Base Port Range:" VerticalAlignment="Center" Width="120"/>
+                    <TextBox Name="BasePort" Text="8554" Width="80" Margin="5,0"/>
+                    <TextBlock Text="to" VerticalAlignment="Center" Margin="10,0"/>
+                    <TextBox Name="EndPort" Text="8654" Width="80" Margin="5,0"/>
+                </StackPanel>
+
+                <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                    <TextBlock Text="Max Clients per Stream:" VerticalAlignment="Center" Width="150"/>
+                    <Slider Name="MaxClientsSlider" Minimum="1" Maximum="10" Value="5" 
+                            Width="150" TickFrequency="1" IsSnapToTickEnabled="True"/>
+                    <TextBlock Text="{Binding ElementName=MaxClientsSlider, Path=Value}" 
+                               VerticalAlignment="Center" Margin="10,0"/>
+                </StackPanel>
+            </StackPanel>
+        </GroupBox>
+
+        <!-- Active Streams -->
+        <GroupBox Grid.Row="2" Header="Active Streams">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                </Grid.RowDefinitions>
+
+                <TextBlock Grid.Row="0" Text="Currently active RTSP streams:" 
+                           Margin="10,10,10,5"/>
+                
+                <DataGrid Grid.Row="1" Name="ActiveStreamsGrid" 
+                          AutoGenerateColumns="False" IsReadOnly="True"
+                          Margin="10" CanUserSortColumns="True">
+                    <DataGrid.Columns>
+                        <DataGridTextColumn Header="Panel Name" Binding="{Binding PanelName}" Width="*"/>
+                        <DataGridTextColumn Header="Port" Binding="{Binding Port}" Width="80"/>
+                        <DataGridTextColumn Header="Status" Binding="{Binding StatusText}" Width="80"/>
+                        <DataGridTextColumn Header="Clients" Binding="{Binding ClientCount}" Width="80"/>
+                        <DataGridTextColumn Header="Stream URL" Binding="{Binding StreamUrl}" Width="200"/>
+                    </DataGrid.Columns>
+                </DataGrid>
+            </Grid>
+        </GroupBox>
+
+        <!-- Action Buttons -->
+        <StackPanel Grid.Row="3" Orientation="Horizontal" 
+                    HorizontalAlignment="Right" Margin="0,20,0,0">
+            <Button Name="RefreshButton" Content="Refresh" 
+                    Width="80" Height="35" Margin="0,0,10,0"/>
+            <Button Name="StopAllButton" Content="Stop All Streams" 
+                    Width="120" Height="35" Margin="0,0,10,0"/>
+            <Button Name="CloseButton" Content="Close" 
+                    Width="80" Height="35"/>
+        </StackPanel>
+    </Grid>
+</Window>

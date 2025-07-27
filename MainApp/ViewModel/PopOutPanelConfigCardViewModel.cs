@@ -1,9 +1,11 @@
 ﻿using MaterialDesignThemes.Wpf;
 using MSFSPopoutPanelManager.DomainModel.Profile;
+using MSFSPopoutPanelManager.MainApp.RTSPPlugin;
 using MSFSPopoutPanelManager.Orchestration;
 using MSFSPopoutPanelManager.WindowsAgent;
 using Prism.Commands;
 using System;
+using System.Windows;
 using System.Windows.Input;
 using MSFSPopoutPanelManager.MainApp.AppUserControl.Dialog;
 
@@ -27,6 +29,8 @@ namespace MSFSPopoutPanelManager.MainApp.ViewModel
         public ICommand MoveResizePanelCommand { get; set; }
 
         public ICommand DetectFloatPanelKeyBindingCommand { get; set; }
+
+        public ICommand CopyRTSPUrlCommand { get; set; }
 
         public DelegateCommand<string> PanelAttributeUpdatedCommand { get; set; }
 
@@ -71,6 +75,8 @@ namespace MSFSPopoutPanelManager.MainApp.ViewModel
             PanelAttributeUpdatedCommand = new DelegateCommand<string>(OnPanelAttributeUpdated);
 
             DetectFloatPanelKeyBindingCommand = new DelegateCommand(OnDetectFloatPanelKeyBinding);
+
+            CopyRTSPUrlCommand = new DelegateCommand(OnCopyRTSPUrl);
         }
         
         private void OnMovePanelUp()
@@ -104,7 +110,16 @@ namespace MSFSPopoutPanelManager.MainApp.ViewModel
         private void OnPanelAttributeUpdated(string commandParameter)
         {
             if (DataItem != null && commandParameter != null)
-                _panelConfigurationOrchestrator.PanelConfigPropertyUpdated(DataItem.PanelHandle, (PanelConfigPropertyName)Enum.Parse(typeof(PanelConfigPropertyName), commandParameter));
+            {
+                var propertyName = (PanelConfigPropertyName)Enum.Parse(typeof(PanelConfigPropertyName), commandParameter);
+                _panelConfigurationOrchestrator.PanelConfigPropertyUpdated(DataItem.PanelHandle, propertyName);
+
+                // Handle RTSP configuration changes
+                if (commandParameter.StartsWith("RTSP"))
+                {
+                    HandleRTSPConfigurationChange(propertyName);
+                }
+            }
         }
 
         private void OnMoveResizePanel()
@@ -210,6 +225,58 @@ namespace MSFSPopoutPanelManager.MainApp.ViewModel
         private void OnDetectFloatPanelKeyBinding()
         {
             _panelConfigurationOrchestrator.StartDetectKeystroke(DataItem.Id);
+        }
+
+        private void HandleRTSPConfigurationChange(PanelConfigPropertyName propertyName)
+        {
+            var rtspOrchestrator = PluginSetup.GetOrchestrator();
+            if (rtspOrchestrator == null || DataItem?.RTSPConfig == null)
+                return;
+
+            switch (propertyName)
+            {
+                case PanelConfigPropertyName.RTSPEnabled:
+                    if (DataItem.RTSPConfig.IsEnabled)
+                    {
+                        // Start RTSP stream when enabled
+                        rtspOrchestrator.StartPanelStream(DataItem);
+                    }
+                    else
+                    {
+                        // Stop RTSP stream when disabled
+                        rtspOrchestrator.StopPanelStream(DataItem.Id);
+                    }
+                    break;
+
+                case PanelConfigPropertyName.RTSPPort:
+                case PanelConfigPropertyName.RTSPQuality:
+                case PanelConfigPropertyName.RTSPMaxClients:
+                case PanelConfigPropertyName.RTSPStreamLocal:
+                    // Update stream configuration if it's currently active
+                    if (DataItem.RTSPConfig.IsEnabled)
+                    {
+                        rtspOrchestrator.UpdatePanelStreamConfig(DataItem);
+                    }
+                    break;
+            }
+        }
+
+        private void OnCopyRTSPUrl()
+        {
+            if (DataItem?.RTSPConfig?.IsEnabled == true)
+            {
+                try
+                {
+                    Clipboard.SetText(DataItem.RTSPConfig.StreamUrl);
+                    // Could add a status message or tooltip here
+                }
+                catch (Exception ex)
+                {
+                    // Handle clipboard access issues
+                    MessageBox.Show($"Failed to copy URL to clipboard: {ex.Message}", "Error", 
+                        MessageBoxButton.OK, MessageBoxImage.Warning);
+                }
+            }
         }
     }
 }
