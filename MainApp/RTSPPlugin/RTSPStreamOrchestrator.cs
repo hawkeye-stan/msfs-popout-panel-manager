@@ -28,6 +28,13 @@ namespace MSFSPopoutPanelManager.MainApp.RTSPPlugin
             if (panelConfig?.RTSPConfig == null || !panelConfig.RTSPConfig.IsEnabled)
                 return;
 
+            // Don't start streaming if panel hasn't been popped out yet
+            if (panelConfig.PanelHandle == IntPtr.Zero || panelConfig.PanelHandle == IntPtr.MaxValue)
+            {
+                StatusMessageWriter.WriteMessage($"Cannot start RTSP stream for panel '{panelConfig.PanelName}': Panel not popped out", StatusMessageType.Info);
+                return;
+            }
+
             lock (_streamLock)
             {
                 // Stop existing stream if running
@@ -42,7 +49,8 @@ namespace MSFSPopoutPanelManager.MainApp.RTSPPlugin
                     streamService.StartStream();
                     _activeStreams[panelConfig.Id] = streamService;
 
-                    StatusMessageWriter.WriteMessage($"Started RTSP stream for panel '{panelConfig.PanelName}' on port {panelConfig.RTSPConfig.Port}", StatusMessageType.Info);
+                    var globalPort = RTSPConfig.GetGlobalPort();
+                    StatusMessageWriter.WriteMessage($"Started RTSP stream for panel '{panelConfig.PanelName}' on port {globalPort}/{streamService.StreamPath}", StatusMessageType.Info);
                 }
                 catch (Exception ex)
                 {
@@ -107,7 +115,8 @@ namespace MSFSPopoutPanelManager.MainApp.RTSPPlugin
                 {
                     PanelId = kvp.Key,
                     PanelName = ActiveProfile?.PanelConfigs?.FirstOrDefault(p => p.Id == kvp.Key)?.PanelName ?? "Unknown",
-                    Port = kvp.Value.Port,
+                    Port = RTSPConfig.GetGlobalPort(),
+                    StreamPath = kvp.Value.StreamPath,
                     IsRunning = kvp.Value.IsRunning,
                     ClientCount = kvp.Value.ClientCount
                 }).ToList();
@@ -120,6 +129,7 @@ namespace MSFSPopoutPanelManager.MainApp.RTSPPlugin
         public Guid PanelId { get; set; }
         public string PanelName { get; set; }
         public int Port { get; set; }
+        public string StreamPath { get; set; }
         public bool IsRunning { get; set; }
         public int ClientCount { get; set; }
     }

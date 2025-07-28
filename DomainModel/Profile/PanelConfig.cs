@@ -14,6 +14,9 @@ namespace MSFSPopoutPanelManager.DomainModel.Profile
             InitializeChildPropertyChangeBinding();
 
             PropertyChanged += PanelConfig_PropertyChanged;
+            
+            // Ensure RTSPConfig gets the panel name when initialized
+            RTSPConfig?.SetPanelName(_panelName);
         }
 
         private void PanelConfig_PropertyChanged(object sender, System.ComponentModel.PropertyChangedEventArgs e)
@@ -36,7 +39,16 @@ namespace MSFSPopoutPanelManager.DomainModel.Profile
 
         public PanelType PanelType { get; set; }
 
-        public string PanelName { get; set; } = "Default Panel Name";
+        private string _panelName = "Default Panel Name";
+        public string PanelName
+        {
+            get => _panelName;
+            set
+            {
+                _panelName = value;
+                RTSPConfig?.SetPanelName(value);
+            }
+        }
 
         public int Top { get; set; }
 

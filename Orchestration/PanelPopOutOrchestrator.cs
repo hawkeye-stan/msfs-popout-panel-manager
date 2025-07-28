@@ -237,7 +237,14 @@ namespace MSFSPopoutPanelManager.Orchestration
             await Task.Run(() =>
             {
                 // Save current application location to restore it after pop out
-                var appLocation = WindowActionManager.GetWindowRectangle(WindowProcessManager.GetApplicationProcess().Handle);
+                var appProcess = WindowProcessManager.GetApplicationProcess();
+                if (appProcess?.Handle == null || appProcess.Handle == IntPtr.Zero)
+                {
+                    StatusMessageWriter.WriteMessageWithNewLine("Unable to get application process handle", StatusMessageType.Error);
+                    return;
+                }
+                
+                var appLocation = WindowActionManager.GetWindowRectangle(appProcess.Handle);
 
                 if(ActiveProfile.PanelConfigs.Count > 0)
                     StatusMessageWriter.WriteMessageWithNewLine("Popping out user defined panels", StatusMessageType.Info);
@@ -278,7 +285,10 @@ namespace MSFSPopoutPanelManager.Orchestration
                 }
 
                 // Restore current application location
-                WindowActionManager.MoveWindow(WindowProcessManager.GetApplicationProcess().Handle, appLocation);
+                if (appProcess?.Handle != null && appProcess.Handle != IntPtr.Zero)
+                {
+                    WindowActionManager.MoveWindow(appProcess.Handle, appLocation);
+                }
             });
         }
 

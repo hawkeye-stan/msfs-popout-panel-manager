@@ -233,7 +233,11 @@ namespace MSFSPopoutPanelManager.WindowsAgent
 
         private static void MoveAppWindowFromLeftClickPoint(int x, int y)
         {
-            var appHandle = WindowProcessManager.GetApplicationProcess().Handle;
+            var appProcess = WindowProcessManager.GetApplicationProcess();
+            if (appProcess?.Handle == null || appProcess.Handle == IntPtr.Zero)
+                return;
+                
+            var appHandle = appProcess.Handle;
             var applicationRectangle = WindowActionManager.GetWindowRectangle(appHandle);
 
             if (IsPointWithinRectangle(x, y, applicationRectangle))

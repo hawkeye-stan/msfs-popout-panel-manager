@@ -16,6 +16,7 @@ namespace MSFSPopoutPanelManager.MainApp.RTSPPlugin
     public class RTSPStreamService
     {
         private readonly PanelConfig _panelConfig;
+        private readonly string _streamPath;
         private TcpListener _rtspListener;
         private CancellationTokenSource _cancellationTokenSource;
         private Task _streamingTask;
@@ -25,11 +26,30 @@ namespace MSFSPopoutPanelManager.MainApp.RTSPPlugin
         public RTSPStreamService(PanelConfig panelConfig)
         {
             _panelConfig = panelConfig ?? throw new ArgumentNullException(nameof(panelConfig));
+            _streamPath = SanitizePanelName(panelConfig.PanelName ?? "panel");
         }
 
-        public int Port => _panelConfig.RTSPConfig.Port;
+        public string StreamPath => _streamPath;
         public bool IsRunning => _isRunning;
         public int ClientCount => _clientCount;
+
+        private static string SanitizePanelName(string panelName)
+        {
+            if (string.IsNullOrEmpty(panelName))
+                return "panel";
+                
+            // Replace invalid URL characters with underscores
+            var sanitized = panelName.Replace(" ", "_")
+                                    .Replace("/", "_")
+                                    .Replace("\\", "_")
+                                    .Replace("?", "_")
+                                    .Replace("#", "_")
+                                    .Replace("&", "_")
+                                    .Replace("=", "_");
+            
+            // Remove any other non-alphanumeric characters except underscore and hyphen
+            return System.Text.RegularExpressions.Regex.Replace(sanitized, @"[^a-zA-Z0-9_\-]", "");
+        }
 
         public void StartStream()
         {
@@ -39,7 +59,8 @@ namespace MSFSPopoutPanelManager.MainApp.RTSPPlugin
             try
             {
                 _cancellationTokenSource = new CancellationTokenSource();
-                _rtspListener = new TcpListener(IPAddress.Any, _panelConfig.RTSPConfig.Port);
+                var globalPort = RTSPConfig.GetGlobalPort();
+                _rtspListener = new TcpListener(IPAddress.Any, globalPort);
                 _rtspListener.Start();
                 _isRunning = true;
 
@@ -48,7 +69,8 @@ namespace MSFSPopoutPanelManager.MainApp.RTSPPlugin
             catch (Exception ex)
             {
                 _isRunning = false;
-                throw new InvalidOperationException($"Failed to start RTSP server on port {_panelConfig.RTSPConfig.Port}: {ex.Message}", ex);
+                var globalPort = RTSPConfig.GetGlobalPort();
+                throw new InvalidOperationException($"Failed to start RTSP server on port {globalPort}: {ex.Message}", ex);
             }
         }
 
@@ -243,6 +265,11 @@ namespace MSFSPopoutPanelManager.MainApp.RTSPPlugin
 
             try
             {
+                // Check if window still exists by trying to get its caption
+                var caption = WindowActionManager.GetWindowCaption(_panelConfig.PanelHandle);
+                if (string.IsNullOrEmpty(caption))
+                    return null;
+
                 var windowRect = WindowActionManager.GetWindowRectangle(_panelConfig.PanelHandle);
                 if (windowRect.Width <= 0 || windowRect.Height <= 0)
                     return null;
@@ -255,6 +282,11 @@ namespace MSFSPopoutPanelManager.MainApp.RTSPPlugin
 
                     // Convert to quality settings
                     var (targetWidth, targetHeight, _) = GetQualitySettings();
+                    
+                    // Ensure we don't upscale beyond original size
+                    if (targetWidth > windowRect.Width) targetWidth = windowRect.Width;
+                    if (targetHeight > windowRect.Height) targetHeight = windowRect.Height;
+                    
                     using (var resizedBitmap = new Bitmap(bitmap, targetWidth, targetHeight))
                     using (var memoryStream = new MemoryStream())
                     {
@@ -263,8 +295,10 @@ namespace MSFSPopoutPanelManager.MainApp.RTSPPlugin
                     }
                 }
             }
-            catch
+            catch (Exception ex)
             {
+                // Log the error but continue
+                System.Diagnostics.Debug.WriteLine($"Error capturing panel: {ex.Message}");
                 return null;
             }
         }

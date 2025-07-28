@@ -26,29 +26,33 @@ namespace MSFSPopoutPanelManager.MainApp
         
         protected override async void OnStartup(StartupEventArgs e)
         {
-            DpiAwareness.Enable();
-
-            // Must run this first
-            if(IsRunning())
+            try
             {
-                //app is already running! Exiting the application  
-                Application.Current.Shutdown();
-            }
-            else
-            {
-                // Setup all unhandled exception handlers
-                Dispatcher.UnhandledException += HandleDispatcherException;
-                TaskScheduler.UnobservedTaskException += HandleTaskSchedulerUnobservedTaskException;
-                AppDomain.CurrentDomain.UnhandledException += HandledDomainException;
+                DpiAwareness.Enable();
 
-                // Setup all data storage objects
-                SharedStorage = new SharedStorage();
-                SharedStorage.AppSettingData.ReadSettings();
-                SharedStorage.ProfileData.AppSettingDataRef = SharedStorage.AppSettingData;
-                SharedStorage.ProfileData.ReadProfiles();
-                FileLogger.UseApplicationDataPath = SharedStorage.AppSettingData.ApplicationSetting.GeneralSetting.UseApplicationDataPath;
+                // Must run this first
+                if(IsRunning())
+                {
+                    //app is already running! Exiting the application  
+                    Application.Current.Shutdown();
+                }
+                else
+                {
+                    // Setup all unhandled exception handlers
+                    Dispatcher.UnhandledException += HandleDispatcherException;
+                    TaskScheduler.UnobservedTaskException += HandleTaskSchedulerUnobservedTaskException;
+                    AppDomain.CurrentDomain.UnhandledException += HandledDomainException;
 
-                // Setup dependency injections
+                    // Setup all data storage objects
+                    SharedStorage = new SharedStorage();
+                    SharedStorage.AppSettingData.ReadSettings();
+                    SharedStorage.ProfileData.AppSettingDataRef = SharedStorage.AppSettingData;
+                    SharedStorage.ProfileData.ReadProfiles();
+                    FileLogger.UseApplicationDataPath = SharedStorage.AppSettingData.ApplicationSetting.GeneralSetting.UseApplicationDataPath;
+
+                    // Initialize RTSP global port provider
+                    MSFSPopoutPanelManager.DomainModel.Profile.RTSPConfig.SetGlobalPortProvider(() => 
+                        SharedStorage.AppSettingData.ApplicationSetting.RTSPSetting.GlobalPort);                // Setup dependency injections
                 AppHost = Host.CreateDefaultBuilder()
                     .ConfigureServices((_, services) =>
                     {
@@ -106,6 +110,13 @@ namespace MSFSPopoutPanelManager.MainApp
                 messageWindow.Show();
 
                 base.OnStartup(e);
+                }
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show($"Application startup failed: {ex.Message}\n\nStack trace:\n{ex.StackTrace}", 
+                    "Startup Error", MessageBoxButton.OK, MessageBoxImage.Error);
+                Application.Current.Shutdown(1);
             }
         }
 

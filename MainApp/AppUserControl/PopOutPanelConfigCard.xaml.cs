@@ -55,11 +55,12 @@ namespace MSFSPopoutPanelManager.MainApp.AppUserControl
 
         private void Data_SourceUpdated(object sender, System.Windows.Data.DataTransferEventArgs e)
         {
-            var param = sender switch
+            string param = sender switch
             {
                 PanelConfigField field => field.BindingPath,
                 ToggleButton button => button.Name.Substring(6),
                 TextBox box => box.Name.Substring(6),
+                ComboBox combo => combo.Name.StartsWith("CmbBox") ? combo.Name.Substring(6) : null,
                 _ => null
             };
 

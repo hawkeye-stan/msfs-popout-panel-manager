@@ -1,6 +1,21 @@
 # Version History
 <hr/>
 
+## Version 4.2.0
+
+* **NEW FEATURE**: Added RTSP streaming plugin for remote panel viewing.
+  - Stream popped-out panels to remote devices via RTSP protocol
+  - H.264 video encoding with configurable quality (Low/Medium/High)
+  - Global port system using port 8554 with panel-specific substream paths
+  - Support for multiple concurrent clients per stream (configurable limit)
+  - Automatic stream management with panel lifecycle integration
+  - Compatible with VLC, OBS, and other RTSP-capable clients
+  - Dedicated plugin configuration window accessible via Tools menu
+
+* Improved application stability with enhanced error handling and null-safety checks.
+
+* Enhanced plugin architecture to support third-party extensions.
+
 ## Version 4.1.2
 
 * Added touch support for pop out when in full screen mode.
