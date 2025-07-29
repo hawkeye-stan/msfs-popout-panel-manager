@@ -100,3 +100,6 @@ UpgradeLog*.htm
 
 # Node.js Tools for Visual Studio
 .ntvs_analysis.dat
+
+Release-Build/
+Release-Publish/

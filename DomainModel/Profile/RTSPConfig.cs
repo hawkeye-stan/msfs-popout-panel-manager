@@ -53,7 +53,7 @@ namespace MSFSPopoutPanelManager.DomainModel.Profile
             return $"rtsp://localhost:{globalPort}/{streamPath}";
         }
 
-        private static int GetGlobalRTSPPort()
+        public static int GetGlobalRTSPPort()
         {
             // Use the provided function to get global port, fallback to 8554
             return _getGlobalPortFunc?.Invoke() ?? 8554;

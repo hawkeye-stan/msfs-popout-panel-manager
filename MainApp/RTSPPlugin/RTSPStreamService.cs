@@ -8,6 +8,7 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
+using System.Linq;
 using MSFSPopoutPanelManager.DomainModel.Profile;
 using MSFSPopoutPanelManager.WindowsAgent;
 
@@ -288,10 +289,8 @@ namespace MSFSPopoutPanelManager.MainApp.RTSPPlugin
                     if (targetHeight > windowRect.Height) targetHeight = windowRect.Height;
                     
                     using (var resizedBitmap = new Bitmap(bitmap, targetWidth, targetHeight))
-                    using (var memoryStream = new MemoryStream())
                     {
-                        resizedBitmap.Save(memoryStream, ImageFormat.Jpeg);
-                        return memoryStream.ToArray();
+                        return BitmapToJpeg(resizedBitmap, GetJpegQuality());
                     }
                 }
             }
@@ -301,6 +300,40 @@ namespace MSFSPopoutPanelManager.MainApp.RTSPPlugin
                 System.Diagnostics.Debug.WriteLine($"Error capturing panel: {ex.Message}");
                 return null;
             }
+        }
+
+        private byte[] BitmapToJpeg(Bitmap bitmap, long quality)
+        {
+            using (var memoryStream = new MemoryStream())
+            {
+                var encoder = ImageCodecInfo.GetImageEncoders()
+                    .FirstOrDefault(c => c.FormatID == ImageFormat.Jpeg.Guid);
+                
+                if (encoder != null)
+                {
+                    var encoderParams = new EncoderParameters(1);
+                    encoderParams.Param[0] = new EncoderParameter(System.Drawing.Imaging.Encoder.Quality, quality);
+                    bitmap.Save(memoryStream, encoder, encoderParams);
+                }
+                else
+                {
+                    bitmap.Save(memoryStream, ImageFormat.Jpeg);
+                }
+                
+                return memoryStream.ToArray();
+            }
+        }
+
+        private long GetJpegQuality()
+        {
+            return _panelConfig.RTSPConfig.Quality switch
+            {
+                RTSPQuality.Low => 60L,
+                RTSPQuality.Medium => 75L,
+                RTSPQuality.High => 85L,
+                RTSPQuality.Ultra => 95L,
+                _ => 75L
+            };
         }
 
         private (int width, int height, int fps) GetQualitySettings()
