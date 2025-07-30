@@ -7,6 +7,8 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using MSFSPopoutPanelManager.MainApp.AppWindow;
+using MSFSPopoutPanelManager.MainApp.RTSPPlugin;
+using MSFSPopoutPanelManager.Shared;
 
 namespace MSFSPopoutPanelManager.MainApp.ViewModel
 {
@@ -133,6 +135,35 @@ namespace MSFSPopoutPanelManager.MainApp.ViewModel
             });
 
             _minimizeForPopOut = false;
+            
+            // Start RTSP streams for panels that have RTSP enabled
+            StartRTSPStreamsForEnabledPanels();
+        }
+
+        private void StartRTSPStreamsForEnabledPanels()
+        {
+            try
+            {
+                var rtspOrchestrator = PluginSetup.GetOrchestrator();
+                if (rtspOrchestrator == null || ProfileData?.ActiveProfile?.PanelConfigs == null)
+                    return;
+
+                // Start RTSP streams for all panels that have RTSP enabled and are popped out
+                foreach (var panelConfig in ProfileData.ActiveProfile.PanelConfigs)
+                {
+                    if (panelConfig.RTSPConfig?.IsEnabled == true && 
+                        panelConfig.PanelHandle != IntPtr.Zero && 
+                        panelConfig.PanelHandle != IntPtr.MaxValue)
+                    {
+                        rtspOrchestrator.StartPanelStream(panelConfig);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                // Log error but don't let it break the popout completion
+                StatusMessageWriter.WriteMessage($"Failed to start RTSP streams: {ex.Message}", StatusMessageType.Error);
+            }
         }
 
         private void ShowOverlay(PanelConfig panelConfig, bool nonEdit = false)
