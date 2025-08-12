@@ -58,6 +58,7 @@ namespace MSFSPopoutPanelManager.MainApp.RTSPPlugin
 
             try
             {
+                await Task.Delay(1); // Minimal async operation to satisfy compiler
                 _isRunning = true;
                 _cancellationTokenSource = new CancellationTokenSource();
                 _frameCounter = 0;
@@ -118,7 +119,7 @@ namespace MSFSPopoutPanelManager.MainApp.RTSPPlugin
                     // Handle request in background
                     _ = Task.Run(async () => await HandleRequest(context, cancellationToken));
                 }
-                catch (Exception ex) when (cancellationToken.IsCancellationRequested)
+                catch (Exception) when (cancellationToken.IsCancellationRequested)
                 {
                     break;
                 }
@@ -259,7 +260,7 @@ namespace MSFSPopoutPanelManager.MainApp.RTSPPlugin
                         
                         await Task.Delay(frameDelay, cancellationToken);
                     }
-                    catch (Exception ex) when (cancellationToken.IsCancellationRequested)
+                    catch (Exception) when (cancellationToken.IsCancellationRequested)
                     {
                         break;
                     }

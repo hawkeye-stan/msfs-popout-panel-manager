@@ -37,7 +37,7 @@ namespace MSFSPopoutPanelManager.MainApp.RTSPPlugin
 
             lock (_streamLock)
             {
-                // Stop existing stream if running
+                // Stop existing streams if running
                 if (_activeStreams.ContainsKey(panelConfig.Id))
                 {
                     StopPanelStream(panelConfig.Id);
@@ -45,12 +45,14 @@ namespace MSFSPopoutPanelManager.MainApp.RTSPPlugin
 
                 try
                 {
-                    var streamService = new RTSPStreamService(panelConfig);
-                    streamService.StartStream();
-                    _activeStreams[panelConfig.Id] = streamService;
+                    // Start RTSP stream
+                    var rtspService = new RTSPStreamService(panelConfig);
+                    rtspService.StartStream();
+                    _activeStreams[panelConfig.Id] = rtspService;
 
                     var globalPort = RTSPConfig.GetGlobalPort();
-                    StatusMessageWriter.WriteMessage($"Started RTSP stream for panel '{panelConfig.PanelName}' on port {globalPort}/{streamService.StreamPath}", StatusMessageType.Info);
+                    
+                    StatusMessageWriter.WriteMessage($"Started RTSP stream for panel '{panelConfig.PanelName}'\nRTSP: rtsp://localhost:{globalPort}/{rtspService.StreamPath}", StatusMessageType.Info);
                 }
                 catch (Exception ex)
                 {
