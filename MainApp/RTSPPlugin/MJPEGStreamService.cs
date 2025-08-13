@@ -4,6 +4,7 @@ using System.Drawing.Imaging;
 using System.IO;
 using System.Linq;
 using System.Net;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -18,6 +19,84 @@ namespace MSFSPopoutPanelManager.MainApp.RTSPPlugin
     /// </summary>
     public class MJPEGStreamService
     {
+        // Windows API declarations for direct window capture
+        [DllImport("user32.dll")]
+        private static extern IntPtr GetWindowDC(IntPtr hWnd);
+        
+        [DllImport("user32.dll")]
+        private static extern bool ReleaseDC(IntPtr hWnd, IntPtr hDC);
+        
+        [DllImport("user32.dll")]
+        private static extern bool GetClientRect(IntPtr hWnd, out RECT lpRect);
+        
+        [DllImport("gdi32.dll")]
+        private static extern bool BitBlt(IntPtr hDestDC, int x, int y, int nWidth, int nHeight, 
+                                         IntPtr hSrcDC, int xSrc, int ySrc, int dwRop);
+        
+        [DllImport("user32.dll")]
+        private static extern IntPtr SendMessage(IntPtr hWnd, uint Msg, IntPtr wParam, IntPtr lParam);
+        
+        [DllImport("user32.dll")]
+        private static extern bool InvalidateRect(IntPtr hWnd, IntPtr lpRect, bool bErase);
+        
+        [DllImport("user32.dll")]
+        private static extern bool UpdateWindow(IntPtr hWnd);
+        
+        [DllImport("user32.dll")]
+        private static extern bool IsWindowVisible(IntPtr hWnd);
+        
+        [DllImport("user32.dll")]
+        private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+        
+        // Windows Event Hook for capturing panel changes
+        [DllImport("user32.dll")]
+        private static extern IntPtr SetWinEventHook(uint eventMin, uint eventMax, IntPtr hmodWinEventProc, 
+                                                    WinEventDelegate lpfnWinEventProc, uint idProcess, uint idThread, 
+                                                    uint dwFlags);
+        
+        [DllImport("user32.dll")]
+        private static extern bool UnhookWinEvent(IntPtr hWinEventHook);
+        
+        private delegate void WinEventDelegate(IntPtr hWinEventHook, uint eventType, IntPtr hwnd, 
+                                             int idObject, int idChild, uint dwEventThread, uint dwmsEventTime);
+        
+        // Windows Events for tracking panel updates
+        private const uint EVENT_OBJECT_STATECHANGE = 0x800A;
+        private const uint EVENT_SYSTEM_MOVESIZEEND = 0x000B;
+        private const uint EVENT_OBJECT_REORDER = 0x8004;
+        private const uint EVENT_OBJECT_FOCUS = 0x8005;
+        private const uint EVENT_OBJECT_SHOW = 0x8002;
+        private const uint EVENT_OBJECT_HIDE = 0x8003;
+        private const uint WINEVENT_OUTOFCONTEXT = 0x0000;
+        
+        [DllImport("user32.dll")]
+        private static extern bool GetWindowPlacement(IntPtr hWnd, ref WINDOWPLACEMENT lpwndpl);
+        
+        private const int SRCCOPY = 0x00CC0020;
+        private const uint WM_PAINT = 0x000F;
+        private const int SW_RESTORE = 9;
+        private const int SW_SHOWNOACTIVATE = 4;
+        private const int SW_SHOWMINIMIZED = 2;
+        
+        [StructLayout(LayoutKind.Sequential)]
+        private struct RECT
+        {
+            public int Left;
+            public int Top;
+            public int Right;
+            public int Bottom;
+        }
+        
+        [StructLayout(LayoutKind.Sequential)]
+        private struct WINDOWPLACEMENT
+        {
+            public int length;
+            public int flags;
+            public int showCmd;
+            public System.Drawing.Point ptMinPosition;
+            public System.Drawing.Point ptMaxPosition;
+            public Rectangle rcNormalPosition;
+        }
         private readonly PanelConfig _panelConfig;
         private readonly string _streamPath;
         private HttpListener _httpListener;
@@ -26,6 +105,15 @@ namespace MSFSPopoutPanelManager.MainApp.RTSPPlugin
         private volatile bool _isRunning = false;
         private int _clientCount = 0;
         private int _frameCounter = 0;
+        
+        // Event-driven capture system
+        private IntPtr _winEventHook;
+        private WinEventDelegate _winEventDelegate;
+        private bool _hasFrameUpdate;
+        private readonly object _updateLock = new object();
+        private byte[] _cachedFrame;
+        private readonly object _frameLock = new object();
+        private System.Timers.Timer _fallbackTimer;
 
         public MJPEGStreamService(PanelConfig panelConfig)
         {
@@ -63,6 +151,15 @@ namespace MSFSPopoutPanelManager.MainApp.RTSPPlugin
                 _cancellationTokenSource = new CancellationTokenSource();
                 _frameCounter = 0;
                 
+                // Handle panel visibility based on StreamLocalPanel setting
+                HandlePanelVisibility(true);
+                
+                // Setup Windows Event Hook for panel change detection
+                SetupPanelEventHook();
+                
+                // Generate initial frame
+                GenerateInitialFrame();
+                
                 // Get MJPEG port (RTSP port + 1000 for separation)
                 var rtspPort = RTSPConfig.GetGlobalRTSPPort();
                 var mjpegPort = rtspPort + 1000;
@@ -89,6 +186,12 @@ namespace MSFSPopoutPanelManager.MainApp.RTSPPlugin
 
             _isRunning = false;
             _cancellationTokenSource?.Cancel();
+            
+            // Clean up Windows Event Hook
+            CleanupPanelEventHook();
+            
+            // Restore panel visibility when stopping stream
+            HandlePanelVisibility(false);
             
             try
             {
@@ -244,7 +347,8 @@ namespace MSFSPopoutPanelManager.MainApp.RTSPPlugin
                 {
                     try
                     {
-                        var frameData = CapturePanel();
+                        // Use cached frame from event-driven system instead of constant capture
+                        var frameData = GetCurrentFrame();
                         if (frameData != null)
                         {
                             // Send MJPEG frame
@@ -258,7 +362,18 @@ namespace MSFSPopoutPanelManager.MainApp.RTSPPlugin
                             Interlocked.Increment(ref _frameCounter);
                         }
                         
-                        await Task.Delay(frameDelay, cancellationToken);
+                        // Adaptive delay - faster updates when panel changes occur
+                        int adaptiveDelay = frameDelay;
+                        lock (_updateLock)
+                        {
+                            if (_hasFrameUpdate)
+                            {
+                                // Quick response for panel changes
+                                adaptiveDelay = frameDelay / 4;
+                            }
+                        }
+                        
+                        await Task.Delay(adaptiveDelay, cancellationToken);
                     }
                     catch (Exception) when (cancellationToken.IsCancellationRequested)
                     {
@@ -273,6 +388,56 @@ namespace MSFSPopoutPanelManager.MainApp.RTSPPlugin
             catch (Exception ex)
             {
                 System.Diagnostics.Debug.WriteLine($"Error in MJPEG stream: {ex.Message}");
+            }
+        }
+
+        /// <summary>
+        /// Handles panel visibility based on StreamLocalPanel setting
+        /// When streaming starts and StreamLocalPanel is false, hides the panel
+        /// When streaming stops or StreamLocalPanel is true, shows the panel
+        /// </summary>
+        private void HandlePanelVisibility(bool isStreamingStarted)
+        {
+            try
+            {
+                if (_panelConfig.PanelHandle == IntPtr.Zero || _panelConfig.PanelHandle == IntPtr.MaxValue)
+                {
+                    System.Diagnostics.Debug.WriteLine("MJPEG HandlePanelVisibility: Invalid panel handle, cannot control visibility");
+                    return;
+                }
+
+                bool shouldShowPanel = !isStreamingStarted || _panelConfig.RTSPConfig.StreamLocalPanel;
+                
+                System.Diagnostics.Debug.WriteLine($"MJPEG HandlePanelVisibility: Panel '{_panelConfig.PanelName}' - StreamingStarted: {isStreamingStarted}, StreamLocalPanel: {_panelConfig.RTSPConfig.StreamLocalPanel}, ShouldShow: {shouldShowPanel}");
+
+                if (shouldShowPanel)
+                {
+                    // Show the panel (restore to normal state)
+                    System.Diagnostics.Debug.WriteLine($"MJPEG HandlePanelVisibility: Showing panel '{_panelConfig.PanelName}'");
+                    ShowWindow(_panelConfig.PanelHandle, SW_SHOWNOACTIVATE);
+                }
+                else
+                {
+                    // Hide the panel when streaming and StreamLocalPanel is false
+                    System.Diagnostics.Debug.WriteLine($"MJPEG HandlePanelVisibility: Hiding panel '{_panelConfig.PanelName}' for streaming without local display");
+                    ShowWindow(_panelConfig.PanelHandle, 0); // SW_HIDE
+                }
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"MJPEG HandlePanelVisibility: Error controlling panel visibility: {ex.Message}");
+            }
+        }
+
+        /// <summary>
+        /// Updates panel visibility when StreamLocalPanel setting changes during active streaming
+        /// This allows changing the visibility without restarting the entire stream
+        /// </summary>
+        public void UpdatePanelVisibility()
+        {
+            if (_isRunning)
+            {
+                HandlePanelVisibility(true);
             }
         }
 
@@ -292,28 +457,137 @@ namespace MSFSPopoutPanelManager.MainApp.RTSPPlugin
                 if (windowRect.Width <= 0 || windowRect.Height <= 0)
                     return null;
 
-                using (var bitmap = new Bitmap(windowRect.Width, windowRect.Height))
-                using (var graphics = Graphics.FromImage(bitmap))
+                // Try window HDC capture WITHOUT forcing visibility
+                var bitmap = CaptureWindowDirectly(_panelConfig.PanelHandle);
+                if (bitmap == null)
                 {
-                    graphics.CopyFromScreen(windowRect.Left, windowRect.Top, 0, 0, 
-                        new Size(windowRect.Width, windowRect.Height), CopyPixelOperation.SourceCopy);
+                    // Fallback to screen capture
+                    return CaptureFromScreen(windowRect);
+                }
 
+                try
+                {
                     var (targetWidth, targetHeight, _) = GetQualitySettings();
                     
                     // Don't upscale beyond original size
-                    if (targetWidth > windowRect.Width) targetWidth = windowRect.Width;
-                    if (targetHeight > windowRect.Height) targetHeight = windowRect.Height;
+                    if (targetWidth > bitmap.Width) targetWidth = bitmap.Width;
+                    if (targetHeight > bitmap.Height) targetHeight = bitmap.Height;
                     
                     using (var resizedBitmap = new Bitmap(bitmap, targetWidth, targetHeight))
                     {
                         return BitmapToJpeg(resizedBitmap, GetJpegQuality());
                     }
                 }
+                finally
+                {
+                    bitmap?.Dispose();
+                }
             }
             catch (Exception ex)
             {
                 System.Diagnostics.Debug.WriteLine($"Error capturing panel '{_panelConfig.PanelName}': {ex.Message}");
                 return null;
+            }
+        }
+
+        private Bitmap CaptureWindowDirectly(IntPtr windowHandle)
+        {
+            try
+            {
+                // Force window to refresh/update before capture
+                ForceWindowUpdate(windowHandle);
+                
+                // Get window device context
+                var windowDC = GetWindowDC(windowHandle);
+                if (windowDC == IntPtr.Zero)
+                    return null;
+
+                try
+                {
+                    // Get client area dimensions (content without borders/titlebar)
+                    GetClientRect(windowHandle, out var clientRect);
+                    var clientWidth = clientRect.Right - clientRect.Left;
+                    var clientHeight = clientRect.Bottom - clientRect.Top;
+                    
+                    if (clientWidth <= 0 || clientHeight <= 0)
+                        return null;
+
+                    // Create bitmap for capture
+                    var bitmap = new Bitmap(clientWidth, clientHeight);
+                    using (var graphics = Graphics.FromImage(bitmap))
+                    {
+                        var hdc = graphics.GetHdc();
+                        try
+                        {
+                            // Copy window client area directly to bitmap
+                            var success = BitBlt(hdc, 0, 0, clientWidth, clientHeight, 
+                                               windowDC, 0, 0, SRCCOPY);
+                            
+                            if (!success)
+                            {
+                                bitmap.Dispose();
+                                return null;
+                            }
+                        }
+                        finally
+                        {
+                            graphics.ReleaseHdc(hdc);
+                        }
+                    }
+
+                    return bitmap;
+                }
+                finally
+                {
+                    ReleaseDC(windowHandle, windowDC);
+                }
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"Error in direct window capture: {ex.Message}");
+                return null;
+            }
+        }
+
+        private void ForceWindowUpdate(IntPtr windowHandle)
+        {
+            try
+            {
+                // Send WM_PAINT message to force window refresh
+                SendMessage(windowHandle, WM_PAINT, IntPtr.Zero, IntPtr.Zero);
+                
+                // Force invalidate and redraw
+                InvalidateRect(windowHandle, IntPtr.Zero, false);
+                UpdateWindow(windowHandle);
+                
+                // Small delay to allow render completion
+                Thread.Sleep(1);
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"Error forcing window update: {ex.Message}");
+            }
+        }
+
+        private byte[] CaptureFromScreen(Rectangle windowRect)
+        {
+            // Fallback to screen capture
+            using (var bitmap = new Bitmap(windowRect.Width, windowRect.Height))
+            using (var graphics = Graphics.FromImage(bitmap))
+            {
+                graphics.CopyFromScreen(windowRect.Left, windowRect.Top, 0, 0, 
+                    new Size(windowRect.Width, windowRect.Height), CopyPixelOperation.SourceCopy);
+
+                var (targetWidth, targetHeight, _) = GetQualitySettings();
+                
+                // Don't upscale beyond original size
+                if (targetWidth > windowRect.Width) targetWidth = windowRect.Width;
+                if (targetHeight > windowRect.Height) targetHeight = windowRect.Height;
+                
+                using (var resizedBitmap = new Bitmap(bitmap, targetWidth, targetHeight))
+                {
+                    return BitmapToJpeg(resizedBitmap, GetJpegQuality());
+                }
             }
         }
 
@@ -362,5 +636,305 @@ namespace MSFSPopoutPanelManager.MainApp.RTSPPlugin
                 _ => 75L
             };
         }
+        
+        #region Event-Driven Capture System
+        
+        /// <summary>
+        /// Sets up Windows Event Hook to capture panel changes in real-time
+        /// This eliminates the need for constant polling and ensures we only capture when content actually changes
+        /// </summary>
+        private void SetupPanelEventHook()
+        {
+            try
+            {
+                if (_panelConfig.PanelHandle == IntPtr.Zero || _panelConfig.PanelHandle == IntPtr.MaxValue)
+                {
+                    System.Diagnostics.Debug.WriteLine("MJPEG SetupPanelEventHook: Invalid panel handle, cannot setup event hook");
+                    return;
+                }
+
+                System.Diagnostics.Debug.WriteLine($"MJPEG SetupPanelEventHook: Setting up event hook for panel '{_panelConfig.PanelName}', Handle: {_panelConfig.PanelHandle:X8}");
+
+                // Create delegate (keep reference to prevent garbage collection)
+                _winEventDelegate = new WinEventDelegate(OnPanelWindowEvent);
+
+                // Hook into multiple event types to catch all possible panel updates
+                _winEventHook = SetWinEventHook(
+                    0x8000,  // EVENT_OBJECT_CREATE - Window creation/updates
+                    0x800F,  // EVENT_OBJECT_LOCATIONCHANGE - Much broader range
+                    IntPtr.Zero,
+                    _winEventDelegate,
+                    0, 0,
+                    WINEVENT_OUTOFCONTEXT
+                );
+
+                if (_winEventHook == IntPtr.Zero)
+                {
+                    System.Diagnostics.Debug.WriteLine("MJPEG SetupPanelEventHook: Failed to set up Windows Event Hook for panel streaming");
+                }
+                else
+                {
+                    System.Diagnostics.Debug.WriteLine($"MJPEG SetupPanelEventHook: Successfully set up Windows Event Hook for panel '{_panelConfig.PanelName}'");
+                    
+                    // Also setup a timer-based fallback to ensure we get updates even if events miss some
+                    SetupTimerBasedFallback();
+                }
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"MJPEG SetupPanelEventHook: Error setting up panel event hook: {ex.Message}");
+            }
+        }
+
+        /// <summary>
+        /// Sets up a timer-based fallback to capture frames periodically
+        /// This ensures we get updates even if Windows events miss some panel changes
+        /// </summary>
+        private void SetupTimerBasedFallback()
+        {
+            try
+            {
+                _fallbackTimer = new System.Timers.Timer(1000); // Every second as fallback
+                _fallbackTimer.Elapsed += (sender, args) =>
+                {
+                    try
+                    {
+                        // Force a frame capture periodically
+                        CaptureFrameOnDemand();
+                        System.Diagnostics.Debug.WriteLine($"MJPEG TimerFallback: Captured fallback frame for panel '{_panelConfig.PanelName}'");
+                    }
+                    catch (Exception ex)
+                    {
+                        System.Diagnostics.Debug.WriteLine($"MJPEG TimerFallback: Error in fallback capture: {ex.Message}");
+                    }
+                };
+                _fallbackTimer.Start();
+                System.Diagnostics.Debug.WriteLine($"MJPEG SetupTimerBasedFallback: Timer fallback enabled for panel '{_panelConfig.PanelName}'");
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"MJPEG SetupTimerBasedFallback: Error setting up timer fallback: {ex.Message}");
+            }
+        }
+
+        /// <summary>
+        /// Cleans up the Windows Event Hook
+        /// </summary>
+        private void CleanupPanelEventHook()
+        {
+            try
+            {
+                // Stop the timer fallback
+                if (_fallbackTimer != null)
+                {
+                    _fallbackTimer.Stop();
+                    _fallbackTimer.Dispose();
+                    _fallbackTimer = null;
+                    System.Diagnostics.Debug.WriteLine($"MJPEG CleanupPanelEventHook: Stopped timer fallback for panel '{_panelConfig.PanelName}'");
+                }
+
+                // Unhook the Windows event
+                if (_winEventHook != IntPtr.Zero)
+                {
+                    UnhookWinEvent(_winEventHook);
+                    _winEventHook = IntPtr.Zero;
+                    System.Diagnostics.Debug.WriteLine($"MJPEG CleanupPanelEventHook: Cleaned up Windows Event Hook for panel '{_panelConfig.PanelName}'");
+                }
+                _winEventDelegate = null;
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"MJPEG CleanupPanelEventHook: Error cleaning up panel event hook: {ex.Message}");
+            }
+        }
+
+        /// <summary>
+        /// Windows Event callback - triggered when the panel window changes
+        /// This allows us to capture frames only when the panel actually updates
+        /// </summary>
+        private void OnPanelWindowEvent(IntPtr hWinEventHook, uint eventType, IntPtr hwnd, 
+                                      int idObject, int idChild, uint dwEventThread, uint dwmsEventTime)
+        {
+            try
+            {
+                // Only process events for our specific panel window
+                if (hwnd != _panelConfig.PanelHandle)
+                    return;
+
+                // Only process main window events (idObject == 0)
+                if (idObject != 0)
+                    return;
+
+                lock (_updateLock)
+                {
+                    _hasFrameUpdate = true;
+                }
+
+                // Trigger immediate frame capture for this panel change
+                Task.Run(() => {
+                    try
+                    {
+                        CaptureFrameOnDemand();
+                    }
+                    catch (Exception ex)
+                    {
+                        System.Diagnostics.Debug.WriteLine($"Error in MJPEG on-demand frame capture: {ex.Message}");
+                    }
+                });
+
+                System.Diagnostics.Debug.WriteLine($"MJPEG Panel '{_panelConfig.PanelName}' updated - Event: {eventType:X}");
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"Error in MJPEG panel event callback: {ex.Message}");
+            }
+        }
+
+        /// <summary>
+        /// Captures a frame immediately when a panel event occurs
+        /// This provides real-time content updates without constant polling
+        /// </summary>
+        private void CaptureFrameOnDemand()
+        {
+            try
+            {
+                var frameData = CapturePanel();
+                if (frameData != null)
+                {
+                    lock (_frameLock)
+                    {
+                        _cachedFrame = frameData;
+                    }
+                    
+                    lock (_updateLock)
+                    {
+                        _hasFrameUpdate = false; // Reset update flag
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"Error capturing MJPEG frame on demand: {ex.Message}");
+            }
+        }
+
+        /// <summary>
+        /// Generates an initial frame when streaming starts
+        /// This ensures we have content even if no panel events have occurred yet
+        /// </summary>
+        private void GenerateInitialFrame()
+        {
+            try
+            {
+                // Capture initial frame
+                var frameData = CapturePanel();
+                if (frameData != null)
+                {
+                    lock (_frameLock)
+                    {
+                        _cachedFrame = frameData;
+                    }
+                }
+                else
+                {
+                    // Generate a test pattern if panel capture fails
+                    var placeholderFrame = CreateTestPattern();
+                    lock (_frameLock)
+                    {
+                        _cachedFrame = placeholderFrame;
+                    }
+                }
+                
+                System.Diagnostics.Debug.WriteLine($"Generated initial MJPEG frame for panel '{_panelConfig.PanelName}'");
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"Error generating initial MJPEG frame: {ex.Message}");
+                
+                // Fallback to test pattern
+                try
+                {
+                    var fallbackFrame = CreateTestPattern();
+                    lock (_frameLock)
+                    {
+                        _cachedFrame = fallbackFrame;
+                    }
+                }
+                catch (Exception fallbackEx)
+                {
+                    System.Diagnostics.Debug.WriteLine($"Error creating MJPEG fallback frame: {fallbackEx.Message}");
+                }
+            }
+        }
+
+        /// <summary>
+        /// Gets the current cached frame, capturing a new one if needed
+        /// This method is called by the streaming loop when clients request frames
+        /// </summary>
+        private byte[] GetCurrentFrame()
+        {
+            lock (_frameLock)
+            {
+                // Return cached frame if available
+                if (_cachedFrame != null)
+                    return _cachedFrame;
+            }
+
+            // If no cached frame, capture one immediately
+            try
+            {
+                var frameData = CapturePanel();
+                if (frameData != null)
+                {
+                    lock (_frameLock)
+                    {
+                        _cachedFrame = frameData;
+                        return _cachedFrame;
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"Error capturing current MJPEG frame: {ex.Message}");
+            }
+
+            // Fallback to create test pattern
+            try
+            {
+                return CreateTestPattern();
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"Error creating MJPEG test pattern: {ex.Message}");
+                return new byte[0]; // Empty frame as last resort
+            }
+        }
+
+        /// <summary>
+        /// Creates a test pattern for MJPEG when panel capture fails
+        /// </summary>
+        private byte[] CreateTestPattern()
+        {
+            var (width, height, _) = GetQualitySettings();
+            
+            using (var bitmap = new Bitmap(width, height))
+            using (var graphics = Graphics.FromImage(bitmap))
+            {
+                // Create a colorful test pattern
+                graphics.Clear(Color.DarkBlue);
+                
+                // Draw MJPEG indicator
+                using (var brush = new SolidBrush(Color.White))
+                using (var font = new Font("Arial", 24, FontStyle.Bold))
+                {
+                    var text = $"MJPEG Stream\n{_panelConfig.PanelName}\nNo Panel Content";
+                    graphics.DrawString(text, font, brush, 50, 50);
+                }
+                
+                return BitmapToJpeg(bitmap, GetJpegQuality());
+            }
+        }
+
+        #endregion
     }
 }

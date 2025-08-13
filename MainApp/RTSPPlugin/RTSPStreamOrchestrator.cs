@@ -109,6 +109,21 @@ namespace MSFSPopoutPanelManager.MainApp.RTSPPlugin
             }
         }
 
+        /// <summary>
+        /// Updates only the panel visibility for an active stream (faster than full restart)
+        /// Use this when only the StreamLocalPanel setting has changed
+        /// </summary>
+        public void UpdatePanelVisibility(Guid panelId)
+        {
+            lock (_streamLock)
+            {
+                if (_activeStreams.TryGetValue(panelId, out var streamService))
+                {
+                    streamService.UpdatePanelVisibility();
+                }
+            }
+        }
+
         public List<RTSPStreamInfo> GetActiveStreams()
         {
             lock (_streamLock)
