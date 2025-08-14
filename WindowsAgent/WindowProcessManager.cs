@@ -39,7 +39,27 @@ namespace MSFSPopoutPanelManager.WindowsAgent
 
         public static WindowProcess GetApplicationProcess()
         {
-            return GetWindowProcess("MSFSPopoutPanelManager");
+            // First try the original method
+            var process = GetWindowProcess("MSFSPopoutPanelManager");
+            if (process?.Handle != null && process.Handle != IntPtr.Zero)
+                return process;
+            
+            // If that fails, try getting the current process
+            try
+            {
+                var currentProcess = Process.GetCurrentProcess();
+                return new WindowProcess()
+                {
+                    ProcessId = currentProcess.Id,
+                    ProcessName = currentProcess.ProcessName,
+                    Handle = currentProcess.MainWindowHandle,
+                    Modules = currentProcess.Modules
+                };
+            }
+            catch
+            {
+                return null;
+            }
         }
 
         private static WindowProcess GetWindowProcess(string processName)

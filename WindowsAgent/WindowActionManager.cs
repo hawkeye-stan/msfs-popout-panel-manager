@@ -284,12 +284,11 @@ namespace MSFSPopoutPanelManager.WindowsAgent
 
         public static bool IsPointInsideAppWindow(Point point)
         {
-            var appHandle = WindowProcessManager.GetApplicationProcess().Handle;
-
-            if (appHandle == IntPtr.Zero)
+            var appProcess = WindowProcessManager.GetApplicationProcess();
+            if (appProcess?.Handle == null || appProcess.Handle == IntPtr.Zero)
                 return true;
 
-            var rect = PInvoke.GetWindowRectangleDwm(appHandle);
+            var rect = PInvoke.GetWindowRectangleDwm(appProcess.Handle);
 
             var rightEdge = rect.X + rect.Width;
             var bottomEdge = rect.Y + rect.Height;

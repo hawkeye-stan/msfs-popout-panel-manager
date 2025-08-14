@@ -36,6 +36,8 @@ namespace MSFSPopoutPanelManager.DomainModel.Setting
 
         public DynamicLodSetting DynamicLodSetting { get; set; } = new();
 
+        public RTSPSetting RTSPSetting { get; set; } = new();
+
         public event EventHandler<bool> OnIsUsedKeyboardShortcutChanged;
     }
 }

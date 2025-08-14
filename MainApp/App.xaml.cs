@@ -2,6 +2,7 @@
 using Microsoft.Extensions.Hosting;
 using MSFSPopoutPanelManager.MainApp.AppWindow;
 using MSFSPopoutPanelManager.MainApp.ViewModel;
+using MSFSPopoutPanelManager.MainApp.RTSPPlugin;
 using MSFSPopoutPanelManager.Orchestration;
 using MSFSPopoutPanelManager.Shared;
 using MSFSPopoutPanelManager.WindowsAgent;
@@ -25,29 +26,33 @@ namespace MSFSPopoutPanelManager.MainApp
         
         protected override async void OnStartup(StartupEventArgs e)
         {
-            DpiAwareness.Enable();
-
-            // Must run this first
-            if(IsRunning())
+            try
             {
-                //app is already running! Exiting the application  
-                Application.Current.Shutdown();
-            }
-            else
-            {
-                // Setup all unhandled exception handlers
-                Dispatcher.UnhandledException += HandleDispatcherException;
-                TaskScheduler.UnobservedTaskException += HandleTaskSchedulerUnobservedTaskException;
-                AppDomain.CurrentDomain.UnhandledException += HandledDomainException;
+                DpiAwareness.Enable();
 
-                // Setup all data storage objects
-                SharedStorage = new SharedStorage();
-                SharedStorage.AppSettingData.ReadSettings();
-                SharedStorage.ProfileData.AppSettingDataRef = SharedStorage.AppSettingData;
-                SharedStorage.ProfileData.ReadProfiles();
-                FileLogger.UseApplicationDataPath = SharedStorage.AppSettingData.ApplicationSetting.GeneralSetting.UseApplicationDataPath;
+                // Must run this first
+                if(IsRunning())
+                {
+                    //app is already running! Exiting the application  
+                    Application.Current.Shutdown();
+                }
+                else
+                {
+                    // Setup all unhandled exception handlers
+                    Dispatcher.UnhandledException += HandleDispatcherException;
+                    TaskScheduler.UnobservedTaskException += HandleTaskSchedulerUnobservedTaskException;
+                    AppDomain.CurrentDomain.UnhandledException += HandledDomainException;
 
-                // Setup dependency injections
+                    // Setup all data storage objects
+                    SharedStorage = new SharedStorage();
+                    SharedStorage.AppSettingData.ReadSettings();
+                    SharedStorage.ProfileData.AppSettingDataRef = SharedStorage.AppSettingData;
+                    SharedStorage.ProfileData.ReadProfiles();
+                    FileLogger.UseApplicationDataPath = SharedStorage.AppSettingData.ApplicationSetting.GeneralSetting.UseApplicationDataPath;
+
+                    // Initialize RTSP global port provider
+                    MSFSPopoutPanelManager.DomainModel.Profile.RTSPConfig.SetGlobalPortProvider(() => 
+                        SharedStorage.AppSettingData.ApplicationSetting.RTSPSetting.GlobalPort);                // Setup dependency injections
                 AppHost = Host.CreateDefaultBuilder()
                     .ConfigureServices((_, services) =>
                     {
@@ -62,6 +67,9 @@ namespace MSFSPopoutPanelManager.MainApp
                         services.AddSingleton(s => new FlightSimOrchestrator(SharedStorage, s.GetRequiredService<DynamicLodOrchestrator>()));
                         services.AddSingleton(_ => new KeyboardOrchestrator(SharedStorage));
                         services.AddSingleton(_ => new HelpOrchestrator());
+
+                        // RTSP Plugin
+                        services.AddSingleton(_ => new RTSPStreamOrchestrator(SharedStorage));
 
                         services.AddSingleton(s => new OrchestratorUiHelper(SharedStorage, s.GetRequiredService<PanelSourceOrchestrator>(), s.GetRequiredService<PanelPopOutOrchestrator>()));
                         services.AddSingleton(s => new ApplicationViewModel(SharedStorage, s.GetRequiredService<AppOrchestrator>()));
@@ -94,11 +102,21 @@ namespace MSFSPopoutPanelManager.MainApp
                 // Setup orchestration UI handler
                 App.AppHost.Services.GetRequiredService<OrchestratorUiHelper>();
 
+                // Initialize RTSP Plugin
+                PluginSetup.Initialize(SharedStorage);
+
                 // Setup message window dialog
                 var messageWindow = new MessageWindow();
                 messageWindow.Show();
 
                 base.OnStartup(e);
+                }
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show($"Application startup failed: {ex.Message}\n\nStack trace:\n{ex.StackTrace}", 
+                    "Startup Error", MessageBoxButton.OK, MessageBoxImage.Error);
+                Application.Current.Shutdown(1);
             }
         }
 
@@ -174,8 +192,18 @@ namespace MSFSPopoutPanelManager.MainApp
                 SetProcessDPIAware();
             }
 
-            var process = WindowProcessManager.GetApplicationProcess();
-            GetProcessDpiAwareness(process.Handle, out _);
+            try
+            {
+                var process = WindowProcessManager.GetApplicationProcess();
+                if (process != null)
+                {
+                    GetProcessDpiAwareness(process.Handle, out _);
+                }
+            }
+            catch
+            {
+                // Ignore DPI awareness errors in published app
+            }
         }
 
         [DllImport("User32.dll")]

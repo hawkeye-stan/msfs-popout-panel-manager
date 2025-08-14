@@ -11,7 +11,7 @@ using MSFSPopoutPanelManager.WindowsAgent;
 
 namespace MSFSPopoutPanelManager.MainApp.AppWindow
 {
-    public partial class AppMainWindow
+    public partial class AppMainWindow : Window
     {
         private readonly ApplicationViewModel _viewModel;
 
@@ -45,7 +45,22 @@ namespace MSFSPopoutPanelManager.MainApp.AppWindow
 
             // Try to fix always on to click through. This won't work for application's title bar since mouseEnter won't be triggered. 
             // This is super tricky to trick POPM process is MSFS process to avoid Windows OS focus stealing
-            MouseEnter += (_, _) =>WindowActionManager.SetWindowFocus(WindowProcessManager.GetApplicationProcess().Handle);
+            MouseEnter += (_, _) => 
+            {
+                try
+                {
+                    var process = WindowProcessManager.GetApplicationProcess();
+                    if (process?.Handle != null && process.Handle != IntPtr.Zero)
+                    {
+                        WindowActionManager.SetWindowFocus(process.Handle);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    // Log but don't crash
+                    System.Diagnostics.Debug.WriteLine($"Error setting window focus: {ex.Message}");
+                }
+            };
         }
 
         private void AppWindow_Closing(object sender, CancelEventArgs e)

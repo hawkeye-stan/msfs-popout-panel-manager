@@ -23,6 +23,12 @@ namespace MSFSPopoutPanelManager.DomainModel.Profile
         AutoGameRefocus,
         AllowFloatPanel,
         IsHiddenOnStart,
+        // RTSP Properties
+        RTSPEnabled,
+        RTSPPort,
+        RTSPQuality,
+        RTSPMaxClients,
+        RTSPStreamLocal,
         None
     }
 }

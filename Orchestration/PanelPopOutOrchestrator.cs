@@ -4,6 +4,8 @@ using MSFSPopoutPanelManager.Shared;
 using MSFSPopoutPanelManager.WindowsAgent;
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -237,7 +239,50 @@ namespace MSFSPopoutPanelManager.Orchestration
             await Task.Run(() =>
             {
                 // Save current application location to restore it after pop out
-                var appLocation = WindowActionManager.GetWindowRectangle(WindowProcessManager.GetApplicationProcess().Handle);
+                var appProcess = WindowProcessManager.GetApplicationProcess();
+                Rectangle appLocation = default;
+                bool hasValidAppProcess = false;
+                
+                if (appProcess?.Handle != null && appProcess.Handle != IntPtr.Zero)
+                {
+                    appLocation = WindowActionManager.GetWindowRectangle(appProcess.Handle);
+                    hasValidAppProcess = true;
+                }
+                else
+                {
+                    // Try to get application window handle through other means
+                    var applicationHandle = Application.Current.Dispatcher.Invoke(() => 
+                    {
+                        try
+                        {
+                            var mainWindow = Application.Current.MainWindow;
+                            if (mainWindow != null)
+                            {
+                                var helper = new System.Windows.Interop.WindowInteropHelper(mainWindow);
+                                return helper.Handle;
+                            }
+                        }
+                        catch { }
+                        return IntPtr.Zero;
+                    });
+                    
+                    if (applicationHandle != IntPtr.Zero)
+                    {
+                        appLocation = WindowActionManager.GetWindowRectangle(applicationHandle);
+                        hasValidAppProcess = true;
+                        // Create a temporary process object for later use
+                        appProcess = new WindowProcess()
+                        {
+                            Handle = applicationHandle,
+                            ProcessId = Process.GetCurrentProcess().Id,
+                            ProcessName = Process.GetCurrentProcess().ProcessName
+                        };
+                    }
+                    else
+                    {
+                        StatusMessageWriter.WriteMessageWithNewLine("Warning: Unable to get application process handle. Panel positioning may be affected.", StatusMessageType.Info);
+                    }
+                }
 
                 if(ActiveProfile.PanelConfigs.Count > 0)
                     StatusMessageWriter.WriteMessageWithNewLine("Popping out user defined panels", StatusMessageType.Info);
@@ -278,7 +323,10 @@ namespace MSFSPopoutPanelManager.Orchestration
                 }
 
                 // Restore current application location
-                WindowActionManager.MoveWindow(WindowProcessManager.GetApplicationProcess().Handle, appLocation);
+                if (hasValidAppProcess && appProcess?.Handle != null && appProcess.Handle != IntPtr.Zero)
+                {
+                    WindowActionManager.MoveWindow(appProcess.Handle, appLocation);
+                }
             });
         }
 
