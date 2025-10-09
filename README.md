@@ -172,4 +172,4 @@ Thank you for your super kind support of this app!
 
 [AutoUpdater.NET](https://github.com/ravibpatel/AutoUpdater.NET) by Ravi Patel
 
-[DynamicLOD](https://github.com/Fragtality/DynamicLOD_ by Fragtality (idea and MSFS memory access code)
+[DynamicLOD](https://github.com/Fragtality/DynamicLOD) by Fragtality (idea and MSFS memory access code)
